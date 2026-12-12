@@ -1,5 +1,5 @@
 export const DEFAULT_SETTINGS = {
-  examDate: '2027-02-24', backlogLimit: 100, dayStartHour: 4, sessionSize: 20,
+  examDate: '2027-01-21', backlogLimit: 100, dayStartHour: 4, sessionSize: 20,
   reinsertGap: 5, graceWindow: 7, backupRemindDays: 7, sound: true,
   testDate: '2026-11-11', testSubject: null, testFrom: null, testTo: null,
 };

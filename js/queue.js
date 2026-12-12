@@ -1,7 +1,7 @@
 import { addDays, daysBetween } from './dates.js';
 import { rangeQuota, EXAM_PREP_DAYS } from './prep.js';
 
-// 新しいカードの期限は、入試の総復習の初日（入試の40日前）で固定
+// 新しいカードの期限は、入試の総復習の初日（入試の26日前）で固定
 export function newCardQuota({ unseenCount, today, examDate, dueCount, backlogLimit }) {
   if (!examDate || unseenCount <= 0) return 0;
   if (dueCount > backlogLimit) return 0;

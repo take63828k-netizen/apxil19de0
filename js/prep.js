@@ -2,9 +2,11 @@ import { addDays, daysBetween } from './dates.js';
 
 // テストと入試に合わせて出題を早める（設計書 6.9）。記憶の計算（FSRS）の値は変えず、出題を選ぶときだけ使う。
 export const PREP_DAYS = 14;
-// 入試の総復習：入試の40日前から、全カードを最初の20日間へ単元の順に均等に割り振る（固定の仕様。設定では変えない）
-export const EXAM_PREP_DAYS = 40;
+// 入試の総復習：全カードを20日間へ単元の順に均等に割り振り、入試の7日前の日に終える（固定の仕様。設定では変えない）。
+// 初日は入試の26日前（2026-12-12 パパの決定。以前は40日前から20日間で、入試の21日前に終わっていた）
+export const EXAM_DONE_BEFORE = 7;
 export const EXAM_SPREAD_DAYS = 20;
+export const EXAM_PREP_DAYS = EXAM_DONE_BEFORE + EXAM_SPREAD_DAYS - 1;
 
 function spreadOffsets(cards) {
   const ids = [...cards.values()].filter((c) => !c.retired)
