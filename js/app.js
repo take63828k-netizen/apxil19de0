@@ -64,6 +64,7 @@ async function getPlan(recalc = false) {
 }
 
 function show(name) {
+  if (S.updateReady && name === 'home') { location.reload(); return; }
   for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== `screen-${name}`;
   window.scrollTo(0, 0);
 }
@@ -274,7 +275,16 @@ function renderSettings() {
   const sum = document.createElement('summary'); sum.textContent = 'くわしい設定';
   more.append(sum, ...SETTING_FIELDS.filter((f) => !f.basic).map(fieldLabel));
   form.append(more);
-  $('card-info').textContent = `カード ${[...S.cards.values()].filter((c) => !c.retired).length} 枚`;
+  const info = `カード ${[...S.cards.values()].filter((c) => !c.retired).length} 枚`;
+  $('card-info').textContent = info;
+  appVersion().then((v) => { $('card-info').textContent = `${info}・アプリの版 ${v}`; });
+}
+
+// アプリの版：sw.js の SHELL_CACHE（shell-<中身の指紋>）の指紋の先頭6字。端末が新しい版に替わったかを見るため
+async function appVersion() {
+  const keys = (await globalThis.caches?.keys?.().catch(() => [])) ?? [];
+  const k = keys.find((x) => x.startsWith('shell-'));
+  return k ? k.slice(6, 12) : '不明';
 }
 
 async function saveSettings(e) {
@@ -343,8 +353,24 @@ function bind() {
   $('file-import').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importBackup(f); });
 }
 
+// 新しい版が入ったら読み直す（2026-12-12 パパの選択。前は閉じて開き直す2回の起動が要った）。
+// 問題を解いている途中は読み直さず、ホームへ戻るときに読み直す。初めて入れたときは読み直さない
+function watchUpdates() {
+  const sw = navigator.serviceWorker;
+  const hadController = !!sw.controller;
+  sw.addEventListener('controllerchange', () => {
+    if (!hadController || S.updateReady) return;
+    S.updateReady = true;
+    if ($('screen-study').hidden && $('screen-done').hidden) location.reload();
+  });
+  sw.register('./sw.js').then((reg) => {
+    // 裏から前に戻したとき（ページを開き直さない）にも新しい版を探す
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+}
+
 async function init() {
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) watchUpdates();
   await db.open();
   navigator.storage?.persist?.().catch(() => {});
   await loadAll();
