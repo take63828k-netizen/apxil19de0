@@ -1,18 +1,21 @@
 import { addDays, daysBetween } from './dates.js';
 import { rangeQuota, EXAM_PREP_DAYS } from './prep.js';
 
-// 新しいカードの期限は、入試の総復習の初日（入試の26日前）で固定
-export function newCardQuota({ unseenCount, today, examDate, dueCount, backlogLimit }) {
+// 新しいカードの期限は、入試の一通り復習の初日（入試の40日前）で固定。
+// 一通り復習の間（初日から）は、割り振った日が来た枚数（assigned）を出し、復習の上限で止めない（2026-12-12 パパの決定）
+export function newCardQuota({ unseenCount, today, examDate, dueCount, backlogLimit, assigned = null }) {
   if (!examDate || unseenCount <= 0) return 0;
-  if (dueCount > backlogLimit) return 0;
   const deadline = addDays(examDate, -EXAM_PREP_DAYS);
+  if (assigned != null && today >= deadline) return Math.min(assigned, unseenCount);
+  if (dueCount > backlogLimit) return 0;
   const daysLeft = Math.max(1, daysBetween(today, deadline));
   return Math.ceil(unseenCount / daysLeft);
 }
 
 // 今日すでに出した枚数を未出題へ足し戻して計算するので、途中で計算し直しても1日分が上乗せされない
-export function dailyNewQuota({ unseenCount, rangeUnseen, introduced, introducedRange, today, examDate, dueCount, backlogLimit, test }) {
-  const normal = newCardQuota({ unseenCount: unseenCount + introduced, today, examDate, dueCount, backlogLimit });
+export function dailyNewQuota({ unseenCount, rangeUnseen, introduced, introducedRange, today, examDate, dueCount, backlogLimit, test, assignedUnseen = null }) {
+  const assigned = assignedUnseen == null ? null : assignedUnseen + introduced;
+  const normal = newCardQuota({ unseenCount: unseenCount + introduced, today, examDate, dueCount, backlogLimit, assigned });
   const range = dueCount > backlogLimit ? 0 : rangeQuota({ rangeUnseen: rangeUnseen + introducedRange, today, test });
   return Math.max(introduced, normal, range);
 }
@@ -44,23 +47,25 @@ export function pendingToday(logs, day) {
 // dueOf：出題を選ぶときの期日（テスト・入試の総復習で早めるとき。prep.js の effectiveDue）
 // until：この時刻までに期日が来るカードを選ぶ（今日の終わりを渡すと、今日のうちに期日が来るものを数える）。
 // skip：今日は済みのカード。keep：期日にかかわらず今日の問題に入れるカード（正解するまで残す不正解）
-export function dueCardIds({ cards, states, now, dueOf = (s) => s.due, until = now, skip = new Set(), keep = new Set() }) {
+// rank：同じ期日のカードの並び（一通り復習のくじ引きの順。3教科が混ざる）
+export function dueCardIds({ cards, states, now, dueOf = (s) => s.due, until = now, skip = new Set(), keep = new Set(), rank = null }) {
   const out = [];
   for (const s of states.values()) {
     const c = cards.get(s.card_id);
     if (!c || c.retired || !s.due || skip.has(s.card_id)) continue;
     const due = dueOf(s, c);
-    if (due <= until || keep.has(s.card_id)) out.push({ id: s.card_id, due });
+    if (due <= until || keep.has(s.card_id)) out.push({ id: s.card_id, due, r: rank ? rank(c) : 0 });
   }
-  out.sort((a, b) => a.due - b.due);
+  out.sort((a, b) => a.due - b.due || a.r - b.r);
   return out.map((x) => x.id);
 }
 
-// first：先に出すカード（テストの範囲）
-export function unseenCardIds({ cards, states, first = () => false }) {
+// first：先に出すカード（テストの範囲）。rank：一通り復習のくじ引きの順（あれば単元の順より先に使う）
+export function unseenCardIds({ cards, states, first = () => false, rank = null }) {
+  const r = rank ?? (() => 0);
   return [...cards.values()]
     .filter((c) => !c.retired && !states.has(c.card_id))
-    .sort((a, b) => Number(first(b)) - Number(first(a)) || (a.unit_order ?? 0) - (b.unit_order ?? 0) || a.priority - b.priority || a.order - b.order)
+    .sort((a, b) => Number(first(b)) - Number(first(a)) || r(a) - r(b) || (a.unit_order ?? 0) - (b.unit_order ?? 0) || a.priority - b.priority || a.order - b.order)
     .map((c) => c.card_id);
 }
 

@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { studyDay, dayEnd } from './dates.js';
 import { applyAnswer } from './fsrs.js';
 import { dailyNewQuota, startLabel, remainLabel, clearedToday, pendingToday, dueCardIds, unseenCardIds, createSession } from './queue.js';
-import { activeTest, inTestRange, prepWindows, effectiveDue, unitOptions, clearExpiredTest } from './prep.js';
+import { activeTest, inTestRange, prepWindows, effectiveDue, assignedCount, unitOptions, clearExpiredTest } from './prep.js';
 import { gradeChoice, displayOptions } from './grading.js';
 import { computeStreak } from './streak.js';
 import { syncCards, imageUrl, imageUrls, prefetchImages, creditLabel } from './sync.js';
@@ -27,29 +27,36 @@ const lists = (now = new Date()) => {
   const day = studyDay(now, S.settings.dayStartHour);
   const windows = prepWindows(S.settings, day, S.cards);
   const test = activeTest(S.settings, day);
+  const rank = windows.find((w) => w.rank)?.rank ?? null;
   return {
     due: dueCardIds({
       cards: S.cards, states: S.states, now, until: dayEnd(day, S.settings.dayStartHour),
       skip: clearedToday(S.logs, day), keep: pendingToday(S.logs, day),
-      dueOf: (s, c) => effectiveDue(s, c, windows, S.settings.dayStartHour, now),
+      dueOf: (s, c) => effectiveDue(s, c, windows, S.settings.dayStartHour, now), rank,
     }),
-    unseen: unseenCardIds({ cards: S.cards, states: S.states, first: (c) => inTestRange(c, test) }),
-    test,
+    unseen: unseenCardIds({ cards: S.cards, states: S.states, first: (c) => inTestRange(c, test), rank }),
+    test, windows, day,
   };
 };
+
+// 今日の予定（dailyPlan）の計算の版。2：入試前の一通り復習を3教科のくじ引きの順に割り振った（2026-12-12）
+const PLAN_VERSION = 2;
 
 async function getPlan(recalc = false) {
   const day = today();
   let plan = await db.getKV('dailyPlan');
   if (!plan || plan.day !== day) { plan = { day, introduced: 0, introducedRange: 0, quota: 0 }; recalc = true; }
+  // 出題の決め方が変わった版では、今日の予定もその場で計算し直す（今日出した枚数 introduced は残す）
+  if (plan.v !== PLAN_VERSION) { plan.v = PLAN_VERSION; recalc = true; }
   if (recalc) {
-    const { due, unseen, test } = lists();
+    const { due, unseen, test, windows } = lists();
     // 復習が上限を超えたかは、その日のはじめの枚数で決める（復習を片付けた後に計算し直しても新しいカードを出さない）
     plan.dueStart ??= due.length;
     const rangeUnseen = unseen.filter((id) => inTestRange(S.cards.get(id), test)).length;
     plan.quota = dailyNewQuota({
       unseenCount: unseen.length, rangeUnseen, introduced: plan.introduced, introducedRange: plan.introducedRange ?? 0,
       today: day, examDate: S.settings.examDate, dueCount: plan.dueStart, backlogLimit: S.settings.backlogLimit, test,
+      assignedUnseen: assignedCount(windows, S.cards, unseen, day),
     });
     await db.setKV('dailyPlan', plan);
   }
